@@ -1,0 +1,7 @@
+nodeSelector:
+  workload: rollout-lab
+tolerations:
+  - key: dedicated
+    operator: Equal
+    value: rollout-lab
+    effect: NoSchedule
