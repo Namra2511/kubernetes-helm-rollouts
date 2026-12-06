@@ -4,7 +4,7 @@ metadata:
   name: {{ .Release.Name }}
 spec:
   selector:
-    {{- include "lab.selector" . | nindent 4 }}
+    {{- include "web-rollout.selector" . | nindent 4 }}
   ports:
     - name: http
       port: 80

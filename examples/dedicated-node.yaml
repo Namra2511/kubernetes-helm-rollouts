@@ -1,7 +1,17 @@
+# On a multi-node cluster, set NODE to a worker name from kubectl get nodes.
+# kubectl label node "$NODE" workload=web
+# kubectl taint node "$NODE" dedicated=web:NoSchedule
+# helm install scheduled chart -n scheduling --create-namespace -f examples/dedicated-node.yaml --wait
+# kubectl get pods -n scheduling -o wide
+#
+# To clean up, uninstall the release, then remove the label and taint you added:
+# helm uninstall scheduled -n scheduling
+# kubectl label node "$NODE" workload-
+# kubectl taint node "$NODE" dedicated=web:NoSchedule-
 nodeSelector:
-  workload: rollout-lab
+  workload: web
 tolerations:
   - key: dedicated
     operator: Equal
-    value: rollout-lab
+    value: web
     effect: NoSchedule

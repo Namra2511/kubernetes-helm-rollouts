@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: {{ .Release.Name }}
   labels:
-    {{- include "lab.selector" . | nindent 4 }}
+    {{- include "web-rollout.selector" . | nindent 4 }}
 spec:
   {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicas }}
@@ -17,11 +17,11 @@ spec:
       maxSurge: 1
   selector:
     matchLabels:
-      {{- include "lab.selector" . | nindent 6 }}
+      {{- include "web-rollout.selector" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "lab.selector" . | nindent 8 }}
+        {{- include "web-rollout.selector" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
       securityContext:
