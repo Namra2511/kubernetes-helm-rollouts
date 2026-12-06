@@ -1,58 +1,38 @@
 # Kubernetes rollouts with Helm
 
-This lab uses a small HTTP service to answer three questions: what happens to traffic when a release fails its readiness check, how can you switch between two releases, and does adding CPU load actually increase the number of ready replicas?
+The web service returns one line: the version that answered the request. That makes a rollout easy to inspect. Send a request to `frontend` and you can see whether it reached `blue`, `blue-v2`, or `green`.
 
-[Verification runs](https://github.com/Namra2511/kubernetes-helm-rollouts/actions/workflows/verify.yaml) · [Helm chart](chart) · [Release checks](tests/releases.sh) · [Autoscaling check](tests/autoscaling.sh)
+## What happens when a release fails
 
-## Run it locally
+The most useful check in [releases.sh](tests/releases.sh) is the upgrade from revision 2 to revision 3. Revision 2 serves `blue-v2`. Revision 3 points its readiness probe at `/missing`. Its container starts, but the pod never becomes ready.
 
-Use Docker, kind, kubectl and Helm 3. These commands create a disposable local cluster. No AWS account is required.
+The Deployment allows one extra pod during an update (`maxSurge: 1`) and requires both existing replicas to stay available (`maxUnavailable: 0`). In the [recorded run](https://github.com/Namra2511/kubernetes-helm-rollouts/actions/runs/47646406577/job/146072254934), the rollout timed out after 15 seconds. A request to `frontend` still returned `blue-v2`. The script then ran `helm rollback blue 2` and waited for the Deployment to finish.
+
+The blue-green check uses the same endpoint. It starts a second Helm release, requests `green` directly, then changes the [frontend Service selector](examples/traffic-service.yaml). The next check gets `green` through `frontend`. Switching the selector back returns traffic to blue without reinstalling either release.
+
+## Run the checks
+
+You'll need Docker, kind, kubectl and Helm 3.
 
 ```bash
-kind create cluster --name helm-lab --wait 2m
-kubectl config use-context kind-helm-lab
+kind create cluster --name rollouts --wait 2m
+kubectl config use-context kind-rollouts
 helm lint --strict chart
 bash tests/releases.sh
 ```
 
-The script creates a temporary namespace, makes real HTTP requests through a ClusterIP Service, and removes the namespace when it exits. This is what its output checks:
-
-| Exercise | Evidence |
-| --- | --- |
-| Rolling update | The stable Service returns `blue`, then `blue-v2` after a Helm upgrade. |
-| Failed readiness probe | A deliberately incorrect probe path stalls the next rollout. The old replicas still answer a request. |
-| Helm rollback | Helm restores revision 2. The deployment completes and the Service returns `blue-v2`. |
-| Blue-green release | Both releases have separate selectors. A preview request reaches green, then the stable Service serves green after cutover and blue again after switching back. |
-
-The chart starts two non-root BusyBox HTTP pods. Each pod writes its release label and probe responses to an emptyDir at startup. A rolling update allows one extra pod and keeps the desired number available. The three HTTP probes check startup, readiness and liveness separately. The release test samples responses at each stage. Continuous availability under load would need a separate measurement.
-
-## CPU autoscaling
-
-Install Metrics Server for your cluster and verify that `kubectl top nodes` returns CPU metrics. The [verification workflow](.github/workflows/verify.yaml) includes setup for its disposable kind cluster. Its kubelet TLS exception is specific to the local test environment.
+For the [autoscaling check](tests/autoscaling.sh), install Metrics Server first. The [workflow](.github/workflows/verify.yaml) includes the setup for kind. Once `kubectl top nodes` returns CPU metrics, run:
 
 ```bash
 bash tests/autoscaling.sh
 ```
 
-The chart omits the Deployment replica count when HPA is enabled. The test waits for two ready replicas and an active autoscaler, then applies bounded CPU load to one pod. It passes only after more than two replicas are ready. The workflow log shows the HPA and Deployment before and during load. This checks pod scale-out. Node provisioning and scale-down timing are outside this test.
+The script puts CPU load on one pod and counts **ready** replicas. In the recorded run that count went from **2 to 4**. With autoscaling enabled, the [Deployment template](chart/templates/deployment.yaml) leaves out `spec.replicas` so a Helm upgrade doesn't reset the replica count.
 
-## Optional scheduling exercise
-
-On a disposable **multi-node** cluster, choose a worker and set `NODE` to its name. The values file combines a toleration with a node selector so pods can run on the tainted worker and must match its label.
+Both scripts remove their temporary namespaces. When you're done with the cluster:
 
 ```bash
-kubectl get nodes
-kubectl label node "$NODE" workload=rollout-lab
-kubectl taint node "$NODE" dedicated=rollout-lab:NoSchedule
-helm install scheduled chart --namespace scheduling --create-namespace \
-  -f examples/dedicated-node.yaml --wait
-kubectl get pods -n scheduling -o wide
+kind delete cluster --name rollouts
 ```
 
-## Cleanup
-
-```bash
-kind delete cluster --name helm-lab
-```
-
-If the optional exercise used a different cluster, uninstall the `scheduled` release and remove the label and taint you added to its worker.
+For a multi-node cluster, [dedicated-node.yaml](examples/dedicated-node.yaml) shows how to place the pods on a tainted worker.

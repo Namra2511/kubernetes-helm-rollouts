@@ -1,6 +1,6 @@
 apiVersion: v2
-name: rollout-lab
-description: A small HTTP workload for practicing Kubernetes release operations
+name: web-rollout
+description: HTTP service that returns its release version during Kubernetes rollouts
 type: application
-version: 0.1.0
+version: 0.1.1
 appVersion: "1.36.1"
